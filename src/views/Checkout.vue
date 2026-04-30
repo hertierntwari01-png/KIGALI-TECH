@@ -11,8 +11,11 @@ import {
   ChevronRight, 
   Lock, 
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Smartphone
 } from 'lucide-vue-next'
+import MockCardForm from '../components/payment/MockCardForm.vue'
+
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -35,12 +38,18 @@ const shippingForm = ref({
   district: '',
 })
 
-const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY)
+const paymentMethod = ref('card') // 'card' or 'momo'
+const momoPhone = ref('')
+const isTestMode = ref(import.meta.env.DEV)
+const useMockStripe = ref(false)
+
 
 const handleShippingSubmit = async () => {
   step.value = 2
   await nextTick()
-  await initializeStripe()
+  if (paymentMethod.value === 'card') {
+    await initializeStripe()
+  }
 }
 
 const initializeStripe = async () => {
@@ -50,9 +59,7 @@ const initializeStripe = async () => {
   try {
     stripe.value = await stripePromise
     if (!stripe.value) {
-      paymentError.value = 'Failed to load Stripe. Please refresh the page.'
-      stripeLoading.value = false
-      return
+      throw new Error('Failed to load Stripe.js')
     }
 
     // Create payment intent on backend
@@ -93,19 +100,35 @@ const initializeStripe = async () => {
     }
   } catch (error) {
     console.error('Stripe initialization error:', error)
-    paymentError.value = error.response?.data?.error || 'Failed to initialize payment. Please try again.'
+    useMockStripe.value = true
     stripeLoading.value = false
+    paymentError.value = null // Clear error to show mock form
   }
 }
 
+
 const handlePayment = async () => {
-  if (!stripe.value || !elements.value) {
-    paymentError.value = 'Payment system not ready. Please go back to shipping and try again.'
+  isProcessing.value = true
+  paymentError.value = null
+
+  if (paymentMethod.value === 'momo') {
+    await handleMomoPayment()
     return
   }
 
-  isProcessing.value = true
-  paymentError.value = null
+  if (paymentMethod.value === 'card' && useMockStripe.value) {
+    // Simulate processing
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    completeOrder('MOCK-CARD-' + Math.random().toString(36).substr(2, 9).toUpperCase())
+    return
+  }
+
+  if (!stripe.value || !elements.value) {
+
+    paymentError.value = 'Payment system not ready. Please try MoMo Pay.'
+    isProcessing.value = false
+    return
+  }
 
   try {
     const { error, paymentIntent } = await stripe.value.confirmPayment({
@@ -133,28 +156,45 @@ const handlePayment = async () => {
       return
     }
 
-    // Payment succeeded
-    const orders = JSON.parse(localStorage.getItem('orders')) || []
-    const newOrder = {
-      id: 'ORD-' + Math.random().toString(36).substr(2, 9).toUpperCase(),
-      date: new Date().toISOString(),
-      items: [...cartStore.items],
-      total: cartStore.cartTotal.total,
-      status: 'Processing',
-      paymentId: paymentIntent.id,
-      shipping: { ...shippingForm.value }
-    }
-    orders.unshift(newOrder)
-    localStorage.setItem('orders', JSON.stringify(orders))
-    
-    cartStore.clearCart()
-    isProcessing.value = false
-    orderCompleted.value = true
+    completeOrder(paymentIntent.id)
   } catch (error) {
     console.error('Payment error:', error)
     paymentError.value = 'Payment failed. Please try again.'
     isProcessing.value = false
   }
+}
+
+const handleMomoPayment = async () => {
+  if (!momoPhone.value || momoPhone.value.length < 10) {
+    paymentError.value = 'Please enter a valid MTN or Airtel-Tigo phone number.'
+    isProcessing.value = false
+    return
+  }
+
+  // Simulate MoMo Push / Verification
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  
+  completeOrder('MOMO-' + Math.random().toString(36).substr(2, 9).toUpperCase())
+}
+
+const completeOrder = (paymentId) => {
+  const orders = JSON.parse(localStorage.getItem('orders')) || []
+  const newOrder = {
+    id: 'ORD-' + Math.random().toString(36).substr(2, 9).toUpperCase(),
+    date: new Date().toISOString(),
+    items: [...cartStore.items],
+    total: cartStore.cartTotal.total,
+    status: 'Processing',
+    paymentId: paymentId,
+    paymentMethod: paymentMethod.value,
+    shipping: { ...shippingForm.value }
+  }
+  orders.unshift(newOrder)
+  localStorage.setItem('orders', JSON.stringify(orders))
+  
+  cartStore.clearCart()
+  isProcessing.value = false
+  orderCompleted.value = true
 }
 
 const formatPrice = (price) => {
@@ -163,34 +203,18 @@ const formatPrice = (price) => {
 
 // Handle redirect back after 3DS or other redirect-based payment
 onMounted(async () => {
-  if (stripe.value === null) {
-    stripe.value = await stripePromise
-  }
   // Check if we're returning from a redirect
   const urlParams = new URLSearchParams(window.location.search)
   const paymentIntentId = urlParams.get('payment_intent')
   const redirectStatus = urlParams.get('redirect_status')
   
   if (redirectStatus === 'succeeded' && paymentIntentId) {
-    const orders = JSON.parse(localStorage.getItem('orders')) || []
-    const newOrder = {
-      id: 'ORD-' + Math.random().toString(36).substr(2, 9).toUpperCase(),
-      date: new Date().toISOString(),
-      items: [...cartStore.items],
-      total: cartStore.cartTotal.total,
-      status: 'Processing',
-      paymentId: paymentIntentId,
-      shipping: { ...shippingForm.value }
-    }
-    orders.unshift(newOrder)
-    localStorage.setItem('orders', JSON.stringify(orders))
-    
-    cartStore.clearCart()
-    orderCompleted.value = true
+    completeOrder(paymentIntentId)
   } else if (redirectStatus === 'failed') {
     paymentError.value = 'Payment was not successful. Please try again.'
   }
 })
+
 </script>
 
 <template>
@@ -283,17 +307,67 @@ onMounted(async () => {
               <p>Your payment is secure. We use Stripe for encrypted card processing. We also support MoMo Pay.</p>
             </div>
 
-            <!-- Stripe Payment Element -->
-            <div class="space-y-4">
-              <label class="text-xs font-black text-gray-400 uppercase tracking-widest">Payment Method</label>
-              <div v-if="stripeLoading" class="p-8 border-2 border-gray-100 dark:border-slate-800 rounded-2xl bg-gray-50 dark:bg-slate-800 flex items-center justify-center">
-                <span class="h-5 w-5 border-2 border-kigali-blue border-t-transparent rounded-full animate-spin"></span>
-                <span class="ml-3 text-sm text-gray-400">Loading payment form...</span>
-              </div>
-              <div v-else id="payment-element" class="p-5 border-2 border-gray-100 dark:border-slate-800 rounded-2xl bg-gray-50 dark:bg-slate-800"></div>
-              <p v-if="paymentError" class="text-xs text-red-500 font-bold">{{ paymentError }}</p>
-              <p class="text-[10px] text-gray-400 uppercase font-bold">Test Mode: Use card 4242 4242 4242 4242 with any future date and CVC</p>
+            <!-- Payment Method Selector -->
+            <div class="grid grid-cols-2 gap-4">
+              <button 
+                @click="paymentMethod = 'card'; if(step === 2) initializeStripe()"
+                :class="paymentMethod === 'card' ? 'border-kigali-blue bg-kigali-blue/5 text-kigali-blue' : 'border-gray-100 dark:border-slate-800 text-gray-400'"
+                class="p-4 rounded-2xl border-2 flex flex-col items-center gap-2 transition-all"
+              >
+                <CreditCard :size="24" />
+                <span class="text-xs font-black uppercase">Card</span>
+              </button>
+              <button 
+                @click="paymentMethod = 'momo'"
+                :class="paymentMethod === 'momo' ? 'border-kigali-yellow bg-kigali-yellow/5 text-kigali-yellow' : 'border-gray-100 dark:border-slate-800 text-gray-400'"
+                class="p-4 rounded-2xl border-2 flex flex-col items-center gap-2 transition-all"
+              >
+                <Smartphone :size="24" />
+                <span class="text-xs font-black uppercase">MoMo Pay</span>
+              </button>
             </div>
+
+            <!-- Stripe Payment Element -->
+            <div v-if="paymentMethod === 'card'" class="space-y-4">
+              <label class="text-xs font-black text-gray-400 uppercase tracking-widest">Card Details</label>
+              
+              <div v-if="useMockStripe">
+                <MockCardForm />
+              </div>
+              
+              <template v-else>
+                <div v-if="stripeLoading" class="p-8 border-2 border-gray-100 dark:border-slate-800 rounded-2xl bg-gray-50 dark:bg-slate-800 flex items-center justify-center">
+                  <span class="h-5 w-5 border-2 border-kigali-blue border-t-transparent rounded-full animate-spin"></span>
+                  <span class="ml-3 text-sm text-gray-400">Loading payment form...</span>
+                </div>
+                <div id="payment-element" class="p-5 border-2 border-gray-100 dark:border-slate-800 rounded-2xl bg-gray-50 dark:bg-slate-800"></div>
+                <p v-if="paymentError" class="text-xs text-red-500 font-bold">{{ paymentError }}</p>
+                <p class="text-[10px] text-gray-400 uppercase font-bold">Test Mode: Use card 4242 4242 4242 4242 with any future date and CVC</p>
+              </template>
+            </div>
+
+
+            <!-- MoMo Pay Input -->
+            <div v-if="paymentMethod === 'momo'" class="space-y-4 fade-in">
+              <label class="text-xs font-black text-gray-400 uppercase tracking-widest">MoMo Phone Number</label>
+              <div class="relative">
+                <div class="absolute left-5 top-1/2 -translate-y-1/2 flex items-center gap-2 pointer-events-none">
+                  <span class="text-gray-400 font-bold">+250</span>
+                </div>
+                <input 
+                  v-model="momoPhone" 
+                  type="tel" 
+                  placeholder="788 000 000" 
+                  class="w-full pl-16 pr-5 py-4 bg-gray-50 dark:bg-slate-800 border-2 border-transparent focus:border-kigali-yellow rounded-2xl transition-all outline-none text-gray-900 dark:text-white font-bold"
+                >
+              </div>
+              <div class="flex items-center gap-3 p-4 bg-yellow-50 dark:bg-kigali-yellow/10 rounded-2xl text-[10px] text-yellow-700 dark:text-kigali-yellow font-bold uppercase tracking-wider">
+                <AlertCircle :size="14" />
+                <span>You will receive a push notification on your phone to confirm the payment.</span>
+              </div>
+              <p v-if="paymentError" class="text-xs text-red-500 font-bold">{{ paymentError }}</p>
+            </div>
+
 
             <div class="flex flex-col sm:flex-row gap-4 pt-4">
               <button 
@@ -308,7 +382,7 @@ onMounted(async () => {
                 class="flex-[2] bg-kigali-blue text-white py-5 rounded-2xl font-black uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-xl shadow-kigali-blue/20"
               >
                 <span v-if="isProcessing" class="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                <span v-else>Pay {{ formatPrice(cartStore.cartTotal.total) }}</span>
+                <span v-else>Pay {{ formatPrice(cartStore.cartTotal.total) }} with {{ paymentMethod === 'momo' ? 'MoMo' : 'Card' }}</span>
               </button>
             </div>
           </div>

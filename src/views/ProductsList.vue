@@ -3,7 +3,7 @@ import { onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useProductStore } from '../stores/products'
 import ProductCard from '../components/products/ProductCard.vue'
-import { Filter, Search, Loader2 } from 'lucide-vue-next'
+import { Filter, Search, Loader2, Smartphone } from 'lucide-vue-next'
 
 const route = useRoute()
 const productStore = useProductStore()

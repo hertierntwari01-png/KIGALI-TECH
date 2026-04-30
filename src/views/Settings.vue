@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { Bell, Lock, Shield, Eye, Save } from 'lucide-vue-next'
+import { Bell, Lock, Shield, Eye, Save, CreditCard, Plus } from 'lucide-vue-next'
+import PaymentMethodModal from '../components/profile/PaymentMethodModal.vue'
 
 const authStore = useAuthStore()
 
@@ -13,6 +14,7 @@ const settings = ref({
 })
 
 const isSaving = ref(false)
+const isPaymentModalOpen = ref(false)
 
 const saveSettings = async () => {
   isSaving.value = true
@@ -20,6 +22,7 @@ const saveSettings = async () => {
   isSaving.value = false
   // Show toast or something
 }
+
 </script>
 
 <template>
@@ -79,6 +82,36 @@ const saveSettings = async () => {
           </div>
         </div>
       </section>
+
+      <!-- Payment Methods -->
+      <section class="space-y-6">
+        <h2 class="text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] flex items-center gap-2">
+          <CreditCard :size="16" class="text-kigali-yellow" />
+          Payment Methods
+        </h2>
+        <div class="p-8 border-2 border-dashed border-gray-100 dark:border-slate-800 rounded-[2rem] flex flex-col items-center justify-center text-center space-y-6">
+          <div class="h-16 w-16 bg-gray-50 dark:bg-slate-800 rounded-full flex items-center justify-center">
+            <CreditCard :size="32" class="text-gray-300 dark:text-gray-600" />
+          </div>
+          <div class="max-w-xs">
+            <p class="font-black text-gray-900 dark:text-white uppercase tracking-wide text-sm">No cards connected</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Connect your credit card to Stripe for faster and secure checkout in Kigali.</p>
+          </div>
+          <button 
+            @click="isPaymentModalOpen = true"
+            class="bg-gray-900 dark:bg-slate-800 text-white px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center gap-2 hover:bg-gray-800 dark:hover:bg-slate-700 transition-all"
+          >
+            <Plus :size="14" /> Connect Card to Stripe
+          </button>
+        </div>
+      </section>
+
+      <PaymentMethodModal 
+        :is-open="isPaymentModalOpen" 
+        @close="isPaymentModalOpen = false" 
+        @success="isPaymentModalOpen = false" 
+      />
+
     </div>
 
     <div class="pt-10 border-t border-gray-100 dark:border-slate-800 flex justify-end">

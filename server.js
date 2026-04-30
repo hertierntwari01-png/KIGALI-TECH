@@ -48,6 +48,26 @@ app.post('/api/create-payment-intent', async (req, res) => {
   }
 });
 
+app.post('/api/create-setup-intent', async (req, res) => {
+  try {
+    // In a real app, you'd find or create a customer for the logged-in user
+    // const customer = await stripeInstance.customers.create();
+    
+    const setupIntent = await stripeInstance.setupIntents.create({
+      payment_method_types: ['card'],
+      usage: 'off_session', // Allows charging the card later
+    });
+
+    res.send({
+      clientSecret: setupIntent.client_secret,
+    });
+  } catch (error) {
+    console.error('Error creating setup intent:', error);
+    res.status(500).send({ error: error.message });
+  }
+});
+
+
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`Stripe backend running on port ${PORT}`);
